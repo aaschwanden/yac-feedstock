@@ -2,8 +2,8 @@ schema_version: 1
 
 context:
   name: yac
-  version: "3.21.0"
-  build: 1
+  version: "3.22.1"
+  build: 2
   mpi: ${{ mpi | default("mpich") }}
   mpi_prefix: mpi_${{ mpi }}
 
@@ -13,7 +13,7 @@ package:
 
 source:
   url: https://github.com/pism/${{ name }}-mirror/archive/v${{ version }}.tar.gz
-  sha256: 5079e65480b701b5b622505154c8fa2738de1dfdb9500f126096783e5968da1c
+  sha256: a5c1e7dc2f23be58dbb7e2a9f88c1cea4c385d293a920fe5fb5e01dcff4184b0
 
 build:
   number: ${{ build }}
@@ -33,7 +33,7 @@ requirements:
     - ${{ stdlib('c') }}
     - cmake
     - make
-    - pkg-config
+    - pkgconf
     - if: build_platform != host_platform
       then:
         # openmpi's mpicc/mpifort wrappers are compiled binaries for the target
@@ -55,9 +55,18 @@ requirements:
     - numpy
     - libfyaml
     - libgfortran
+    # YAC reads and writes NetCDF serially (no nc_open_par); the MPI variant only
+    # keeps hdf5 and libnetcdf consistent with the MPI flavour of the rest of the env.
+    - libnetcdf * ${{ mpi_prefix }}_*
     - if: linux
       then:
         - libopenblas * *openmp*
+    # Link the generic BLAS/LAPACK interface so that users can switch the backend,
+    # e.g. conda install "libblas=*=*_newaccelerate"
+    - if: osx
+      then:
+        - libblas
+        - liblapack
     - python
     - libpython
     - pip
@@ -103,15 +112,22 @@ tests:
           - test -f ${PREFIX}/lib/libyac_core.dylib
           - test -f ${PREFIX}/lib/libyac_mci.dylib
           - test -f ${PREFIX}/lib/libyac_utils.dylib
-          # pkg-config files must not carry the build SDK's absolute Accelerate path
-          - test -z "$(grep -l 'Accelerate\.framework' ${PREFIX}/lib/pkgconfig/yac-*.pc)"
-          - grep -q -- '-framework Accelerate' ${PREFIX}/lib/pkgconfig/yac-core.pc
+          # LAPACK must come from conda-forge's liblapack, not directly from Accelerate
+          - test -z "$(grep -l 'Accelerate' ${PREFIX}/lib/pkgconfig/yac-*.pc)"
+          - grep -q -- '-llapack' ${PREFIX}/lib/pkgconfig/yac-core.pc
       - test -f ${PREFIX}/include/yac.h
       - test -f ${PREFIX}/include/yac_core.h
     requirements:
       run:
         - pip
         - numpy
+  - script:
+      - if: build_platform == host_platform
+        then:
+          - python test_netcdf_weights.py
+    files:
+      recipe:
+        - test_netcdf_weights.py
 
 about:
   homepage: https://gitlab.dkrz.de/dkrz-sw/yac

@@ -29,16 +29,24 @@ fi
 Python_INCLUDE_DIR="$(python -c 'import sysconfig; print(sysconfig.get_path("include"))')"
 Python_NumPy_INCLUDE_DIR="$(python -c 'import numpy; print(numpy.get_include())')"
 
+# On macOS, CMake's FindBLAS/FindLAPACK prefer the Accelerate framework over the
+# libblas/liblapack in $PREFIX unless the generic vendor is requested.
+LAPACK_ARGS=""
+if [[ "${target_platform}" == osx-* ]]; then
+  LAPACK_ARGS="-DBLA_VENDOR=Generic"
+fi
+
 cmake -B build -S . \
       -DCMAKE_INSTALL_PREFIX=${PREFIX} \
       -DCMAKE_BUILD_TYPE=Release \
       -DBUILD_SHARED_LIBS=ON \
       -DYAC_ENABLE_PYTHON=ON \
-      -DYAC_ENABLE_NETCDF=OFF \
+      -DYAC_ENABLE_NETCDF=ON \
       -DYAC_ENABLE_EXAMPLES=OFF \
       -DYAC_ENABLE_TOOLS=OFF \
       -DYAC_ENABLE_MPI_CHECKS=OFF \
       -DYAC_LAPACK_INTERFACE=system \
+      ${LAPACK_ARGS} \
       -DPython3_FIND_STRATEGY=LOCATION \
       -DPython3_EXECUTABLE:PATH=${PYTHON} \
       -DPython3_INCLUDE_DIR:PATH=${Python_INCLUDE_DIR} \
@@ -47,16 +55,6 @@ cmake -B build -S . \
 cmake --build build -j ${CPU_COUNT}
 
 cmake --install build
-
-# On macOS, CMake's FindLAPACK reports Accelerate as the framework's absolute path inside
-# the build SDK (e.g. /opt/conda-sdks/MacOSX11.0.sdk/.../Accelerate.framework), and YAC
-# writes that into its pkg-config files. The path does not exist on users' machines, so
-# downstream links via `pkg-config --libs yac-mci` fail. Use the portable linker flag.
-if [[ "${target_platform}" == osx-* ]]; then
-  sed -i.bak -E 's|[^[:space:]]*/Accelerate\.framework[^[:space:]]*|-framework Accelerate|g' \
-    "${PREFIX}"/lib/pkgconfig/yac-*.pc
-  rm -f "${PREFIX}"/lib/pkgconfig/yac-*.pc.bak
-fi
 
 # Since YAC 3.21.0, `cmake --install` no longer installs the Python bindings
 # (only scikit-build builds do). Instead, CMake generates build/python/setup.py,
